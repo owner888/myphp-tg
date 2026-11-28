@@ -1,0 +1,13 @@
+{
+  "name": "myphp-tg",
+  "identifier": "com.example.myphptg",
+  "version": "0.1.0",
+  "entry": "app.php",
+  "out": "build",
+  "myphp": "1.208.8",
+  "exclude": [
+    "native",
+    "scripts",
+    "gateway"
+  ]
+}

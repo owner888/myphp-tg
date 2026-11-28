@@ -1,0 +1,8 @@
+/build/
+/dist/
+/.myphp/
+/vendor/
+/native/.cache/
+/native/singbox/libsingbox.h
+/android/jniLibs/**/*.so
+.DS_Store
