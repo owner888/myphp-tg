@@ -17,9 +17,12 @@ $h->rt->touch = true;
 $h->frame();
 
 same('accounts', $state->tab, 'starts on accounts tab');
-check($h->byText('Create Profile') !== null, 'Create Profile button renders');
+check($h->byText('Add Account') !== null, 'clean Accounts page shows Add Account button');
 
-$h->clickText('Next Device Preset');
+$h->clickText('Add Account');
+$h->frame();
+check($h->byText('Create Account') !== null, 'Add Account opens clean form');
+$state->cycleFingerprintPreset();
 $h->frame();
 same('SM-S928B', $state->formDeviceModel, 'device preset cycled to Galaxy S24 Ultra');
 

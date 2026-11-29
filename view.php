@@ -113,81 +113,85 @@ $chatsTab = function () use ($renderMessage) {
     )->navigationTitle('Chats')->id('chats-profile-' . $p->id);
 };
 
-$accountsTab = fn() => Form()(
-    Section(
-        header: 'Isolated Accounts (' . $this->profiles->count() . ')',
-        footer: 'Each account runs in its own TDLib client_id, storage directory, device fingerprint, and proxy.',
-    )(
-        $this->notice !== ''
-            ? Text($this->notice)->font(Font::caption)->foregroundStyle(Color::secondary)->id('accounts-notice')
-            : null,
-        $this->profiles->count() === 0
-            ? Text('No profiles yet. Add one below.')->foregroundStyle(Color::secondary)->id('accounts-empty')
-            : Each($this->profiles->all(), id: fn(AccountProfile $p) => $p->id)(
-                fn(AccountProfile $p) => VStack(alignment: HorizontalAlignment::leading, spacing: 4)(
-                    HStack(spacing: 8)(
-                        Text(($this->activeProfileId === $p->id ? '● ' : '') . $p->name . ($p->useTestDc ? ' [TestDC]' : ''))->font(Font::headline),
-                        Spacer(),
-                        Text($this->td->runtime($p->id)->statusLabel())->font(Font::caption)->foregroundStyle(Color::secondary),
-                    ),
-                    Text("Proxy: {$p->proxy->summary()} · Push: {$p->pushMode}")
-                        ->font(Font::caption)->foregroundStyle(Color::secondary),
-                    Text("Device: {$p->fingerprint->summary()} · AI: {$p->ai->summary()}")
-                        ->font(Font::caption)->foregroundStyle(Color::secondary),
-                    HStack(spacing: 8)(
-                        Button('Use', action: fn() => $this->selectProfile($p->id)),
-                        Button('Edit', action: fn() => $this->startEditProfile($p->id)),
-                        Button('Connect', action: fn() => $this->connectProfile($p->id))
-                            ->buttonStyle(ButtonStyle::borderedProminent),
-                        Button('Delete', action: fn() => $this->deleteProfile($p->id)),
-                    ),
-                )->padding(4),
+$accountsTab = fn() => $this->showAccountForm
+    ? Form()(
+        Section(
+            header: $this->editingProfileId !== '' ? 'Account' : 'New Account',
+            footer: 'Proxy supports direct, socks5://, http://, mtproto://, or tg://proxy?... (TDLib native).',
+        )(
+            TextField('Name', $this->formName, prompt: 'e.g. Work US'),
+            TextField('API ID', $this->formApiId, prompt: 'From my.telegram.org'),
+            SecureField('API Hash', $this->formApiHash, prompt: '32-char hex api_hash'),
+            TextField('Proxy URI', $this->formProxyUri, prompt: 'socks5://host:1080 (blank = direct)'),
+        ),
+        Section()(
+            DisclosureGroup('Device & Network', $this->expandAdvanced)(
+                TextField('Device Model', $this->formDeviceModel, prompt: 'Pixel 9 Pro'),
+                TextField('System Version', $this->formSystemVersion, prompt: 'SDK 35'),
+                TextField('Language', $this->formLangCode, prompt: 'en / zh-hans'),
+                HStack(spacing: 8)(
+                    Button('Next Preset', action: $this->cycleFingerprintPreset(...)),
+                    Button('Push: ' . $this->formPushMode, action: $this->togglePushMode(...)),
+                ),
+                $this->formPushMode === 'webpush'
+                    ? TextField('WebPush URL', $this->formWebPushEndpoint, prompt: 'https://push.yourdomain.com/push/<uuid>')->id('webpush-url')
+                    : null,
+                Button('DC: ' . ($this->formUseTestDc ? 'Test DC (Safe Dev)' : 'Production DC'), action: $this->toggleTestDc(...)),
             ),
-    ),
-
-    Section(
-        header: $this->editingProfileId !== '' ? 'Edit Profile' : 'New Isolated Profile',
-        footer: 'Supports direct, socks5://, http://, mtproto://, or tg://proxy?... URIs (TDLib native).',
-    )(
-        TextField('Name', $this->formName, prompt: 'e.g. Work US'),
-        TextField('API ID', $this->formApiId, prompt: 'From my.telegram.org'),
-        SecureField('API Hash', $this->formApiHash, prompt: '32-char hex api_hash'),
-        TextField('Proxy URI', $this->formProxyUri, prompt: 'socks5://user:pass@host:1080 / tg://proxy?... (blank = direct)'),
-        TextField('Device Model', $this->formDeviceModel, prompt: 'Pixel 9 Pro'),
-        TextField('System Version', $this->formSystemVersion, prompt: 'SDK 35'),
-        TextField('Language', $this->formLangCode, prompt: 'en / zh-hans'),
-        HStack(spacing: 8)(
-            Button('Next Device Preset', action: $this->cycleFingerprintPreset(...)),
-            Button('Push: ' . $this->formPushMode, action: $this->togglePushMode(...)),
+            DisclosureGroup('AI Assistant', $this->expandAi)(
+                HStack(spacing: 8)(
+                    Button('AI: ' . ($this->formAiEnabled ? 'Enabled' : 'Disabled'), action: $this->toggleAiEnabled(...)),
+                    Button('Auto Reply: ' . ($this->formAiAutoReply ? 'On' : 'Off'), action: $this->toggleAiAutoReply(...)),
+                ),
+                TextField('Base URL', $this->formAiBaseUrl, prompt: 'https://api.openai.com/v1'),
+                SecureField('API Key', $this->formAiApiKey, prompt: 'sk-...'),
+                TextField('Model', $this->formAiModel, prompt: 'gpt-4o-mini'),
+                TextField('Translate To', $this->formAiTranslateTo, prompt: 'zh-CN / en'),
+                TextField('System Prompt', $this->formAiSystemPrompt, prompt: 'Assistant instructions'),
+            ),
         ),
-        $this->formPushMode === 'webpush'
-            ? TextField('WebPush URL', $this->formWebPushEndpoint, prompt: 'https://push.yourdomain.com/push/<uuid>')->id('webpush-url')
-            : null,
-        Button('DC: ' . ($this->formUseTestDc ? 'Test DC (Safe Dev)' : 'Production DC'), action: $this->toggleTestDc(...)),
-    ),
-
-    Section(
-        header: 'AI Assistant (Per-Account)',
-        footer: 'OpenAI-compatible /v1/chat/completions. Runs non-blocking on Fibers; each account keeps its own model and prompt.',
-    )(
-        HStack(spacing: 8)(
-            Button('AI: ' . ($this->formAiEnabled ? 'Enabled' : 'Disabled'), action: $this->toggleAiEnabled(...)),
-            Button('Auto Reply: ' . ($this->formAiAutoReply ? 'On' : 'Off'), action: $this->toggleAiAutoReply(...)),
+        Section()(
+            HStack(spacing: 8)(
+                Button($this->editingProfileId !== '' ? 'Save Changes' : 'Create Account', action: $this->saveProfileForm(...))
+                    ->buttonStyle(ButtonStyle::borderedProminent),
+                Button('Cancel', action: $this->cancelEdit(...)),
+            ),
         ),
-        TextField('AI Base URL', $this->formAiBaseUrl, prompt: 'https://api.openai.com/v1'),
-        SecureField('AI API Key', $this->formAiApiKey, prompt: 'sk-...'),
-        TextField('AI Model', $this->formAiModel, prompt: 'gpt-4o-mini / deepseek-chat'),
-        TextField('Translate To', $this->formAiTranslateTo, prompt: 'zh-CN / en (blank = off)'),
-        TextField('System Prompt', $this->formAiSystemPrompt, prompt: 'Assistant persona & instructions'),
-        HStack(spacing: 8)(
-            Button($this->editingProfileId !== '' ? 'Save Changes' : 'Create Profile', action: $this->saveProfileForm(...))
-                ->buttonStyle(ButtonStyle::borderedProminent),
-            $this->editingProfileId !== ''
-                ? Button('Cancel', action: $this->cancelEdit(...))->id('cancel-edit')
+    )->navigationTitle($this->editingProfileId !== '' ? 'Edit Account' : 'Add Account')->id('account-form')
+    : Form()(
+        Section(
+            header: 'Accounts (' . $this->profiles->count() . ')',
+            footer: 'Each account is isolated with its own TDLib storage, device fingerprint, proxy, and AI settings.',
+        )(
+            $this->notice !== ''
+                ? Text($this->notice)->font(Font::caption)->foregroundStyle(Color::secondary)->id('accounts-notice')
                 : null,
+            $this->profiles->count() === 0
+                ? Text('No Telegram accounts yet.')->foregroundStyle(Color::secondary)->id('accounts-empty')
+                : Each($this->profiles->all(), id: fn(AccountProfile $p) => $p->id)(
+                    fn(AccountProfile $p) => VStack(alignment: HorizontalAlignment::leading, spacing: 4)(
+                        HStack(spacing: 8)(
+                            Text(($this->activeProfileId === $p->id ? '● ' : '') . $p->name . ($p->useTestDc ? ' [TestDC]' : ''))->font(Font::headline),
+                            Spacer(),
+                            Text($this->td->runtime($p->id)->statusLabel())->font(Font::caption)->foregroundStyle(Color::secondary),
+                        ),
+                        Text("{$p->proxy->summary()} · {$p->fingerprint->deviceModel}" . ($p->ai->enabled ? ' · AI' : ''))
+                            ->font(Font::caption)->foregroundStyle(Color::secondary),
+                        HStack(spacing: 8)(
+                            Button('Use', action: fn() => $this->selectProfile($p->id)),
+                            Button('Edit', action: fn() => $this->startEditProfile($p->id)),
+                            Button('Connect', action: fn() => $this->connectProfile($p->id))
+                                ->buttonStyle(ButtonStyle::borderedProminent),
+                            Button('Delete', action: fn() => $this->deleteProfile($p->id)),
+                        ),
+                    )->padding(4),
+                ),
         ),
-    ),
-)->navigationTitle('Accounts');
+        Section()(
+            Button('Add Account', action: $this->startNewProfile(...))
+                ->buttonStyle(ButtonStyle::borderedProminent),
+        ),
+    )->navigationTitle('Accounts')->id('accounts-list');
 
 $engineTab = fn() => Form()(
     Section(header: 'Native Engine (ext-ffi)')(

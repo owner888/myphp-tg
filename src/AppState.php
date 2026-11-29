@@ -26,6 +26,9 @@ final class AppState
     public string $activeProfileId = '';
     public int $activeChatId = 0;
     public string $editingProfileId = '';
+    public bool $showAccountForm = false;
+    public bool $expandAdvanced = false;
+    public bool $expandAi = false;
     public string $notice = '';
 
     // Profile create/edit form fields
@@ -137,6 +140,17 @@ final class AppState
         $this->revision++;
     }
 
+    public function startNewProfile(): void
+    {
+        $this->editingProfileId = '';
+        $this->resetForm();
+        $this->expandAdvanced = false;
+        $this->expandAi = false;
+        $this->showAccountForm = true;
+        $this->notice = '';
+        $this->revision++;
+    }
+
     public function startEditProfile(string $id): void
     {
         $p = $this->profiles->get($id);
@@ -144,6 +158,9 @@ final class AppState
             return;
         }
         $this->editingProfileId = $p->id;
+        $this->showAccountForm = true;
+        $this->expandAdvanced = false;
+        $this->expandAi = $p->ai->enabled;
         $this->formName = $p->name;
         $this->formApiId = $p->apiId > 0 ? (string)$p->apiId : '';
         $this->formApiHash = $p->apiHash;
@@ -168,6 +185,7 @@ final class AppState
     public function cancelEdit(): void
     {
         $this->editingProfileId = '';
+        $this->showAccountForm = false;
         $this->resetForm();
         $this->notice = '';
         $this->revision++;
@@ -224,6 +242,7 @@ final class AppState
         $this->activeChatId = 0;
         $wasEditing = $existing !== null;
         $this->editingProfileId = '';
+        $this->showAccountForm = false;
         $this->resetForm();
         $this->notice = $wasEditing
             ? "Updated profile '{$profile->name}'"
