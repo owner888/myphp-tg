@@ -85,11 +85,12 @@ final class TdFfi
         if (!$this->available || $this->ffi === null) {
             return null;
         }
-        $ptr = $this->ffi->td_receive($timeout);
-        if ($ptr === null) {
+        $res = $this->ffi->td_receive($timeout);
+        if ($res === null) {
             return null;
         }
-        $decoded = json_decode(FFI::string($ptr), true);
+        $json = is_string($res) ? $res : FFI::string($res);
+        $decoded = json_decode($json, true);
         return is_array($decoded) ? $decoded : null;
     }
 
@@ -105,11 +106,12 @@ final class TdFfi
             return null;
         }
         $json = (string)json_encode($request, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $ptr = $this->ffi->td_execute($json);
-        if ($ptr === null) {
+        $res = $this->ffi->td_execute($json);
+        if ($res === null) {
             return null;
         }
-        $decoded = json_decode(FFI::string($ptr), true);
+        $raw = is_string($res) ? $res : FFI::string($res);
+        $decoded = json_decode($raw, true);
         return is_array($decoded) ? $decoded : null;
     }
 }

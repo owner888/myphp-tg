@@ -68,7 +68,7 @@ go build \
     -buildmode=c-shared \
     -tags "${TAGS}" \
     -trimpath \
-    -ldflags="-s -w -buildid=" \
+    -ldflags="-s -w -buildid= -X github.com/sagernet/sing-box/constant.Version=1.14.6" \
     -o "${OUT_SO}" \
     .
 

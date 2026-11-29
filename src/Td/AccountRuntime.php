@@ -20,8 +20,17 @@ final class AccountRuntime
     /** @var array<int, array{id: int, title: string, lastMessage: string, unreadCount: int, order: string}> */
     public array $chats = [];
 
-    /** @var array<int, list<array{id: int, sender: string, text: string, outgoing: bool, date: int}>> */
+    /** @var array<int, list<array{id: int, sender: string, text: string, outgoing: bool, date: int, mediaType: string, fileId: int, localPath: string, duration: int, translation?: string}>> */
     public array $messages = [];
+
+    /** @var array<int, string> userId => display name */
+    public array $users = [];
+
+    /** @var array<int, string> fileId => completed local file path */
+    public array $filePaths = [];
+
+    /** @var array<int, string> chatId => latest AI reply suggestion */
+    public array $aiSuggestions = [];
 
     public function __construct(
         public readonly string $profileId,

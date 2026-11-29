@@ -23,6 +23,9 @@ final class TdManager
 
     public ?Closure $onUpdate = null;
 
+    /** @var (Closure(string $profileId, int $chatId, array{id: int, sender: string, text: string, outgoing: bool, date: int}): void)|null */
+    public ?Closure $onNewMessage = null;
+
     public function __construct(
         public readonly TdFfi $ffi,
         public readonly string $dataRoot,
@@ -161,6 +164,55 @@ final class TdManager
         ]);
     }
 
+    /** Registers an isolated per-account WebPush endpoint (no shared device token across accounts). */
+    public function registerWebPush(string $profileId, string $endpoint, string $p256dhKey = '', string $authSecret = ''): void
+    {
+        $rt = $this->runtime($profileId);
+        if ($rt->clientId <= 0 || trim($endpoint) === '') {
+            return;
+        }
+        $this->ffi->send($rt->clientId, [
+            '@type' => 'registerDevice',
+            'device_token' => [
+                '@type' => 'deviceTokenWebPush',
+                'endpoint' => trim($endpoint),
+                'p256dh_base64url_key' => $p256dhKey,
+                'auth_base64url_secret' => $authSecret,
+            ],
+            'other_user_ids' => [],
+        ]);
+    }
+
+    /** Feeds an encrypted push payload forwarded by the gateway into this profile's TDLib instance. */
+    public function processPushNotification(string $profileId, string $payload): void
+    {
+        $rt = $this->runtime($profileId);
+        if ($rt->clientId <= 0 || $payload === '') {
+            return;
+        }
+        $this->ffi->send($rt->clientId, [
+            '@type' => 'processPushNotification',
+            'payload' => $payload,
+        ]);
+    }
+
+    /** Requests TDLib to download a photo/voice/document file asynchronously. */
+    public function downloadFile(string $profileId, int $fileId, int $priority = 16): void
+    {
+        $rt = $this->runtime($profileId);
+        if ($rt->clientId <= 0 || $fileId <= 0) {
+            return;
+        }
+        $this->ffi->send($rt->clientId, [
+            '@type' => 'downloadFile',
+            'file_id' => $fileId,
+            'priority' => $priority,
+            'offset' => 0,
+            'limit' => 0,
+            'synchronous' => false,
+        ]);
+    }
+
     public function sendTextMessage(string $profileId, int $chatId, string $text): void
     {
         $text = trim($text);
@@ -222,12 +274,28 @@ final class TdManager
                 $rt->lastError = (string)($u['message'] ?? 'Unknown TDLib error');
                 break;
 
+            case 'updateUser':
+                $user = is_array($u['user'] ?? null) ? $u['user'] : [];
+                $uid = (int)($user['id'] ?? 0);
+                if ($uid > 0) {
+                    $name = trim(((string)($user['first_name'] ?? '')) . ' ' . ((string)($user['last_name'] ?? '')));
+                    if ($name !== '') {
+                        $rt->users[$uid] = $name;
+                    }
+                }
+                break;
+
             case 'user':
+                $uid = (int)($u['id'] ?? 0);
+                $first = (string)($u['first_name'] ?? '');
+                $last = (string)($u['last_name'] ?? '');
+                $full = trim("{$first} {$last}");
+                if ($uid > 0 && $full !== '') {
+                    $rt->users[$uid] = $full;
+                }
                 if ((string)($u['@extra'] ?? '') === 'me') {
-                    $rt->meId = (int)($u['id'] ?? 0);
-                    $first = (string)($u['first_name'] ?? '');
-                    $last = (string)($u['last_name'] ?? '');
-                    $rt->meName = trim("{$first} {$last}");
+                    $rt->meId = $uid;
+                    $rt->meName = $full;
                     $rt->meUsername = (string)($u['usernames']['editable_username'] ?? '');
                 }
                 break;
@@ -264,11 +332,28 @@ final class TdManager
                 }
                 break;
 
+            case 'updateFile':
+                $file = is_array($u['file'] ?? null) ? $u['file'] : [];
+                $fid = (int)($file['id'] ?? 0);
+                $completed = !empty($file['local']['is_downloading_completed']);
+                $path = (string)($file['local']['path'] ?? '');
+                if ($fid > 0 && $completed && $path !== '') {
+                    $rt->filePaths[$fid] = $path;
+                }
+                break;
+
             case 'updateNewMessage':
                 $msg = is_array($u['message'] ?? null) ? $u['message'] : [];
                 $chatId = (int)($msg['chat_id'] ?? 0);
                 if ($chatId !== 0) {
-                    $rt->messages[$chatId][] = self::normalizeMessage($msg);
+                    $norm = self::normalizeMessage($msg, $rt->users, $rt->filePaths);
+                    $rt->messages[$chatId][] = $norm;
+                    if ($norm['mediaType'] === 'photo' && $norm['fileId'] > 0 && $norm['localPath'] === '') {
+                        $this->downloadFile($profileId, $norm['fileId'], 8);
+                    }
+                    if ($this->onNewMessage !== null) {
+                        ($this->onNewMessage)($profileId, $chatId, $norm);
+                    }
                 }
                 break;
 
@@ -277,8 +362,13 @@ final class TdManager
                 if (str_starts_with($extra, 'history:')) {
                     $chatId = (int)substr($extra, 8);
                     $raw = is_array($u['messages'] ?? null) ? $u['messages'] : [];
-                    $normalized = array_map(self::normalizeMessage(...), array_reverse($raw));
+                    $normalized = array_map(static fn(array $m) => self::normalizeMessage($m, $rt->users, $rt->filePaths), array_reverse($raw));
                     $rt->messages[$chatId] = $normalized;
+                    foreach ($normalized as $nm) {
+                        if ($nm['mediaType'] === 'photo' && $nm['fileId'] > 0 && $nm['localPath'] === '') {
+                            $this->downloadFile($profileId, $nm['fileId'], 8);
+                        }
+                    }
                 }
                 break;
         }
@@ -293,6 +383,7 @@ final class TdManager
                 if ($profile !== null) {
                     $this->ffi->send($rt->clientId, [
                         '@type' => 'setTdlibParameters',
+                        'use_test_dc' => $profile->useTestDc,
                         'database_directory' => $profile->dbDir($this->dataRoot),
                         'files_directory' => $profile->filesDir($this->dataRoot),
                         'use_file_database' => true,
@@ -368,14 +459,70 @@ final class TdManager
      * @param array<string, mixed> $msg
      * @return array{id: int, sender: string, text: string, outgoing: bool, date: int}
      */
-    private static function normalizeMessage(array $msg): array
+    /**
+     * @param array<string, mixed> $msg
+     * @param array<int, string> $users
+     * @param array<int, string> $filePaths
+     * @return array{id: int, sender: string, text: string, outgoing: bool, date: int, mediaType: string, fileId: int, localPath: string, duration: int}
+     */
+    private static function normalizeMessage(array $msg, array $users = [], array $filePaths = []): array
     {
+        $outgoing = !empty($msg['is_outgoing']);
+        $sender = 'Me';
+        if (!$outgoing) {
+            $uid = (int)($msg['sender_id']['user_id'] ?? 0);
+            $sender = $uid > 0 && isset($users[$uid]) ? $users[$uid] : ($uid > 0 ? "User {$uid}" : 'Peer');
+        }
+
+        $content = is_array($msg['content'] ?? null) ? $msg['content'] : [];
+        $cType = (string)($content['@type'] ?? '');
+        $mediaType = 'text';
+        $fileId = 0;
+        $localPath = '';
+        $duration = 0;
+
+        if ($cType === 'messagePhoto') {
+            $mediaType = 'photo';
+            $sizes = is_array($content['photo']['sizes'] ?? null) ? $content['photo']['sizes'] : [];
+            if ($sizes !== []) {
+                $best = $sizes[count($sizes) - 1];
+                $file = is_array($best['photo'] ?? null) ? $best['photo'] : [];
+                $fileId = (int)($file['id'] ?? 0);
+                if (!empty($file['local']['is_downloading_completed'])) {
+                    $localPath = (string)($file['local']['path'] ?? '');
+                }
+            }
+        } elseif ($cType === 'messageVoiceNote') {
+            $mediaType = 'voice';
+            $vn = is_array($content['voice_note'] ?? null) ? $content['voice_note'] : [];
+            $duration = (int)($vn['duration'] ?? 0);
+            $file = is_array($vn['voice'] ?? null) ? $vn['voice'] : [];
+            $fileId = (int)($file['id'] ?? 0);
+            if (!empty($file['local']['is_downloading_completed'])) {
+                $localPath = (string)($file['local']['path'] ?? '');
+            }
+        } elseif ($cType === 'messageVideo') {
+            $mediaType = 'video';
+        } elseif ($cType === 'messageSticker') {
+            $mediaType = 'sticker';
+        } elseif ($cType === 'messageDocument') {
+            $mediaType = 'document';
+        }
+
+        if ($localPath === '' && $fileId > 0 && isset($filePaths[$fileId])) {
+            $localPath = $filePaths[$fileId];
+        }
+
         return [
             'id' => (int)($msg['id'] ?? 0),
-            'sender' => !empty($msg['is_outgoing']) ? 'Me' : 'Peer',
+            'sender' => $sender,
             'text' => self::extractMessageText($msg),
-            'outgoing' => !empty($msg['is_outgoing']),
+            'outgoing' => $outgoing,
             'date' => (int)($msg['date'] ?? 0),
+            'mediaType' => $mediaType,
+            'fileId' => $fileId,
+            'localPath' => $localPath,
+            'duration' => $duration,
         ];
     }
 }

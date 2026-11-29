@@ -9,5 +9,11 @@
     "native",
     "scripts",
     "gateway"
-  ]
+  ],
+  "showcase": {
+    "name": "myphp-tg (Multi-Account Telegram)",
+    "category": "mobile",
+    "tag": "Multi-Account · TDLib · sing-box · AI",
+    "description": "Multi-account isolated Telegram client built with MyPHP, TDLib, and sing-box. Each account has its own proxy exit IP (VLESS Reality / Hysteria2 / Trojan / SS / SOCKS5), device fingerprint, storage, and AI assistant."
+  }
 }

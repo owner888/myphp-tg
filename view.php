@@ -2,9 +2,35 @@
 // Declarative SwiftUI view for myphp-tg (hot-reloadable: closures only).
 declare(strict_types=1);
 
+use MyPhpTg\AppState;
 use MyPhpTg\Profile\AccountProfile;
 
-$chatsTab = function () {
+$renderMessage = function (array $m) {
+    $mediaPath = $this->resolveMediaPath($m);
+    $mediaNode = null;
+    if (($m['mediaType'] ?? 'text') === 'photo') {
+        $img = $mediaPath !== '' ? $this->photoImage($mediaPath) : null;
+        $mediaNode = $img !== null
+            ? Image($img)->resizable()->frame(height: 180)->cornerRadius(10)->id('img-' . $m['id'])
+            : Button('Download Photo', action: fn() => $this->downloadMedia((int)$m['fileId']))->id('dl-img-' . $m['id']);
+    } elseif (($m['mediaType'] ?? 'text') === 'voice') {
+        $dur = AppState::formatDuration((int)($m['duration'] ?? 0));
+        $label = $mediaPath !== '' ? "Play Voice · {$dur}" : "Download Voice · {$dur}";
+        $mediaNode = Button($label, action: fn() => $this->playVoice((int)$m['fileId'], $mediaPath))
+            ->id('voice-' . $m['id']);
+    }
+
+    return VStack(alignment: HorizontalAlignment::leading, spacing: 4)(
+        Text($m['sender'])->font(Font::caption)->foregroundStyle(Color::secondary),
+        $mediaNode,
+        $m['text'] !== '' ? Text($m['text'])->id('txt-' . $m['id']) : null,
+        !empty($m['translation'])
+            ? Text('AI: ' . $m['translation'])->font(Font::caption)->foregroundStyle(Color::secondary)->id('tr-' . $m['id'])
+            : null,
+    )->padding(6);
+};
+
+$chatsTab = function () use ($renderMessage) {
     $p = $this->activeProfile();
     if ($p === null) {
         return Form()(
@@ -13,7 +39,7 @@ $chatsTab = function () {
                 Button('Go to Accounts', action: fn() => $this->tab = 'accounts')
                     ->buttonStyle(ButtonStyle::borderedProminent),
             ),
-        )->id('chats-empty');
+        )->navigationTitle('Chats')->id('chats-empty');
     }
 
     $rt = $this->activeRuntime();
@@ -25,15 +51,18 @@ $chatsTab = function () {
                 Spacer(),
             )->padding(12),
             Divider(),
-            ListView($rt?->messagesFor($this->activeChatId) ?? [], id: 'id')(
-                fn(array $m) => VStack(alignment: HorizontalAlignment::leading, spacing: 2)(
-                    Text($m['sender'])->font(Font::caption)->foregroundStyle(Color::secondary),
-                    Text($m['text']),
-                )->padding(6),
-            ),
+            ListView($rt?->messagesFor($this->activeChatId) ?? [], id: 'id')($renderMessage),
+            ($aiDraft = $rt?->aiSuggestions[$this->activeChatId] ?? '') !== ''
+                ? HStack(spacing: 8)(
+                    Text('AI Draft: ' . $aiDraft)->font(Font::caption)->lineLimit(2),
+                    Spacer(),
+                    Button('Use', action: $this->useAiSuggestion(...)),
+                )->padding(8)->id('ai-draft')
+                : null,
             Divider(),
             HStack(spacing: 8)(
                 TextField('Message', $this->messageInput, prompt: 'Write a message…'),
+                Button('AI', action: $this->requestAiSuggestion(...)),
                 Button('Send', action: $this->sendMessage(...))->buttonStyle(ButtonStyle::borderedProminent),
             )->padding(10),
         )->id('chat-room-' . $this->activeChatId);
@@ -67,7 +96,7 @@ $chatsTab = function () {
 
     return Form()(
         Section(
-            header: "{$p->name} ({$p->proxy->summary()})",
+            header: "{$p->name} ({$p->proxy->summary()})" . ($p->useTestDc ? ' [Test DC]' : ''),
             footer: "Device: {$p->fingerprint->summary()} · Local SOCKS5: 127.0.0.1:{$p->localPort}",
         )(
             Text('Status: ' . ($rt?->statusLabel() ?? 'Offline'))->font(Font::headline),
@@ -97,16 +126,17 @@ $accountsTab = fn() => Form()(
             : Each($this->profiles->all(), id: fn(AccountProfile $p) => $p->id)(
                 fn(AccountProfile $p) => VStack(alignment: HorizontalAlignment::leading, spacing: 4)(
                     HStack(spacing: 8)(
-                        Text(($this->activeProfileId === $p->id ? '● ' : '') . $p->name)->font(Font::headline),
+                        Text(($this->activeProfileId === $p->id ? '● ' : '') . $p->name . ($p->useTestDc ? ' [TestDC]' : ''))->font(Font::headline),
                         Spacer(),
                         Text($this->td->runtime($p->id)->statusLabel())->font(Font::caption)->foregroundStyle(Color::secondary),
                     ),
                     Text("Proxy: {$p->proxy->summary()} (127.0.0.1:{$p->localPort}) · Push: {$p->pushMode}")
                         ->font(Font::caption)->foregroundStyle(Color::secondary),
-                    Text("Device: {$p->fingerprint->summary()}")
+                    Text("Device: {$p->fingerprint->summary()} · AI: {$p->ai->summary()}")
                         ->font(Font::caption)->foregroundStyle(Color::secondary),
                     HStack(spacing: 8)(
                         Button('Use', action: fn() => $this->selectProfile($p->id)),
+                        Button('Edit', action: fn() => $this->startEditProfile($p->id)),
                         Button('Connect', action: fn() => $this->connectProfile($p->id))
                             ->buttonStyle(ButtonStyle::borderedProminent),
                         Button('Delete', action: fn() => $this->deleteProfile($p->id)),
@@ -116,7 +146,7 @@ $accountsTab = fn() => Form()(
     ),
 
     Section(
-        header: 'New Isolated Profile',
+        header: $this->editingProfileId !== '' ? 'Edit Profile' : 'New Isolated Profile',
         footer: 'Supports direct, socks5://, http://, vless:// (Reality/uTLS), trojan://, ss://, hy2:// URIs.',
     )(
         TextField('Name', $this->formName, prompt: 'e.g. Work US'),
@@ -130,8 +160,32 @@ $accountsTab = fn() => Form()(
             Button('Next Device Preset', action: $this->cycleFingerprintPreset(...)),
             Button('Push: ' . $this->formPushMode, action: $this->togglePushMode(...)),
         ),
-        Button('Create Profile', action: $this->createProfile(...))
-            ->buttonStyle(ButtonStyle::borderedProminent),
+        $this->formPushMode === 'webpush'
+            ? TextField('WebPush URL', $this->formWebPushEndpoint, prompt: 'https://push.yourdomain.com/push/<uuid>')->id('webpush-url')
+            : null,
+        Button('DC: ' . ($this->formUseTestDc ? 'Test DC (Safe Dev)' : 'Production DC'), action: $this->toggleTestDc(...)),
+    ),
+
+    Section(
+        header: 'AI Assistant (Per-Account)',
+        footer: 'OpenAI-compatible /v1/chat/completions. Runs non-blocking on Fibers; each account keeps its own model and prompt.',
+    )(
+        HStack(spacing: 8)(
+            Button('AI: ' . ($this->formAiEnabled ? 'Enabled' : 'Disabled'), action: $this->toggleAiEnabled(...)),
+            Button('Auto Reply: ' . ($this->formAiAutoReply ? 'On' : 'Off'), action: $this->toggleAiAutoReply(...)),
+        ),
+        TextField('AI Base URL', $this->formAiBaseUrl, prompt: 'https://api.openai.com/v1'),
+        SecureField('AI API Key', $this->formAiApiKey, prompt: 'sk-...'),
+        TextField('AI Model', $this->formAiModel, prompt: 'gpt-4o-mini / deepseek-chat'),
+        TextField('Translate To', $this->formAiTranslateTo, prompt: 'zh-CN / en (blank = off)'),
+        TextField('System Prompt', $this->formAiSystemPrompt, prompt: 'Assistant persona & instructions'),
+        HStack(spacing: 8)(
+            Button($this->editingProfileId !== '' ? 'Save Changes' : 'Create Profile', action: $this->saveProfileForm(...))
+                ->buttonStyle(ButtonStyle::borderedProminent),
+            $this->editingProfileId !== ''
+                ? Button('Cancel', action: $this->cancelEdit(...))->id('cancel-edit')
+                : null,
+        ),
     ),
 )->navigationTitle('Accounts');
 
@@ -158,7 +212,7 @@ $engineTab = fn() => Form()(
 )->navigationTitle('Engine');
 
 return fn() => TabView(selection: $this->tab)(
-    Tab('Chats', systemImage: 'bubble.left.and.bubble.right', value: 'chats')(NavigationStack()($chatsTab())),
-    Tab('Accounts', systemImage: 'person.2', value: 'accounts')(NavigationStack()($accountsTab())),
+    Tab('Chats', systemImage: 'tray', value: 'chats')(NavigationStack()($chatsTab())),
+    Tab('Accounts', systemImage: 'person.crop.circle', value: 'accounts')(NavigationStack()($accountsTab())),
     Tab('Engine', systemImage: 'network', value: 'engine')(NavigationStack()($engineTab())),
 );

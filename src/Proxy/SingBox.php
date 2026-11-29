@@ -57,8 +57,8 @@ final class SingBox
         if (!$this->available || $this->ffi === null) {
             return 'unavailable';
         }
-        $ptr = $this->ffi->singbox_version();
-        return $ptr !== null ? FFI::string($ptr) : 'unknown';
+        $res = $this->ffi->singbox_version();
+        return is_string($res) ? $res : ($res !== null ? FFI::string($res) : 'unknown');
     }
 
     public function isRunning(): bool
@@ -74,8 +74,8 @@ final class SingBox
         if (!$this->available || $this->ffi === null) {
             return $this->loadError;
         }
-        $ptr = $this->ffi->singbox_last_error();
-        return $ptr !== null ? FFI::string($ptr) : '';
+        $res = $this->ffi->singbox_last_error();
+        return is_string($res) ? $res : ($res !== null ? FFI::string($res) : '');
     }
 
     /**

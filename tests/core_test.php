@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require (getenv('MYPHP_HOME') ?: throw new RuntimeException('run the tests with: myphp test')) . '/tests/Headless.php';
-require __DIR__ . '/../src/autoload.php';
+require __DIR__ . '/../src/tg_autoload.php';
 
 use MyPhpTg\Profile\AccountProfile;
 use MyPhpTg\Profile\DeviceFingerprint;

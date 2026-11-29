@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace MyPhpTg\Profile;
 
+use MyPhpTg\Ai\AiConfig;
+
 final class AccountProfile
 {
     public function __construct(
@@ -15,6 +17,8 @@ final class AccountProfile
         public ProxyConfig $proxy,
         public string $pushMode = 'foreground', // foreground | webpush
         public string $webPushEndpoint = '',
+        public AiConfig $ai = new AiConfig(),
+        public bool $useTestDc = false,
     ) {}
 
     public static function generateId(): string
@@ -55,6 +59,8 @@ final class AccountProfile
             proxy: ProxyConfig::fromArray(is_array($data['proxy'] ?? null) ? $data['proxy'] : []),
             pushMode: (string)($data['pushMode'] ?? 'foreground'),
             webPushEndpoint: (string)($data['webPushEndpoint'] ?? ''),
+            ai: AiConfig::fromArray(is_array($data['ai'] ?? null) ? $data['ai'] : []),
+            useTestDc: !empty($data['useTestDc']),
         );
     }
 
@@ -71,6 +77,8 @@ final class AccountProfile
             'proxy' => $this->proxy->toArray(),
             'pushMode' => $this->pushMode,
             'webPushEndpoint' => $this->webPushEndpoint,
+            'ai' => $this->ai->toArray(),
+            'useTestDc' => $this->useTestDc,
         ];
     }
 }

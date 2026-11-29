@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require (getenv('MYPHP_HOME') ?: throw new RuntimeException('run the tests with: myphp test')) . '/tests/Headless.php';
-require __DIR__ . '/../src/autoload.php';
+require __DIR__ . '/../src/tg_autoload.php';
 
 use MyPHP\Tests\Headless;
 use MyPHP\UI\Content;
@@ -12,7 +12,7 @@ use function MyPHP\Tests\{check, same};
 $tmpDir = sys_get_temp_dir() . '/myphp-tg-ui-' . bin2hex(random_bytes(4));
 $state = new AppState($tmpDir);
 
-$h = new Headless(Content::file(__DIR__ . '/../view.php', $state)->view, 390, 844);
+$h = new Headless(Content::file(__DIR__ . '/../view.php', $state)->view, 390, 1200);
 $h->rt->touch = true;
 $h->frame();
 
@@ -25,16 +25,32 @@ $h->clickText('Next Device Preset');
 $h->frame();
 same('SM-S928B', $state->formDeviceModel, 'device preset cycled to Galaxy S24 Ultra');
 
-// Create an isolated profile with a VLESS URI
+// Create an isolated profile with VLESS + AI enabled + Test DC
 $state->formName = 'US Work';
 $state->formApiId = '100001';
 $state->formApiHash = 'abcdef0123456789';
 $state->formProxyUri = 'vless://11111111-2222-3333-4444-555555555555@us.example.com:443?security=reality&sni=www.apple.com&pbk=KEY';
-$h->clickText('Create Profile');
+$state->formUseTestDc = true;
+$state->formAiEnabled = true;
+$state->formAiApiKey = 'sk-test';
+$state->formAiModel = 'deepseek-chat';
+$state->formAiTranslateTo = 'zh-CN';
+$state->saveProfileForm();
 $h->frame();
 
 same(1, $state->profiles->count(), 'profile created');
-check($h->byText('● US Work') !== null, 'created profile listed as active: ' . json_encode($h->texts()));
+check($h->byText('● US Work [TestDC]') !== null, 'created profile listed with TestDC badge');
+
+// Edit profile flow
+$p = $state->profiles->all()[0];
+$state->startEditProfile($p->id);
+$h->frame();
+same($p->id, $state->editingProfileId, 'entered edit mode');
+check($h->byText('Save Changes') !== null, 'Save Changes button renders in edit mode');
+$state->formAiTranslateTo = 'en';
+$state->saveProfileForm();
+$h->frame();
+same('en', $state->profiles->get($p->id)?->ai->autoTranslateTo, 'edited AI config persisted');
 
 // Switch to Engine tab and confirm isolated route is displayed
 $state->tab = 'engine';
