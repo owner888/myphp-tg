@@ -1,0 +1,152 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0+1 or v0.1.0_b1)'
+        required: false
+        default: 'v0.1.0+1'
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      XDEBUG_MODE: "off"
+    steps:
+      - name: Checkout myphp-tg
+        uses: actions/checkout@v4
+        with:
+          path: myphp-tg
+          fetch-depth: 0
+
+      - name: Checkout myphp framework
+        uses: actions/checkout@v4
+        with:
+          repository: owner888/myphp
+          path: myphp
+
+      - name: Install native build tools (gperf, cmake)
+        run: sudo apt-get update && sudo apt-get install -y gperf cmake
+
+      - name: Set up PHP 8.4 (with ext-ffi)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ffi, mbstring, curl, openssl, dom, xml, zip, phar
+          ini-values: ffi.enable=1
+          coverage: none
+
+      - name: Set up Go (for sing-box)
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: myphp-tg/native/singbox/go.sum
+
+      - name: Cache prebuilt libtdjson.so (arm64-v8a)
+        id: cache-tdlib
+        uses: actions/cache@v4
+        with:
+          path: myphp-tg/android/jniLibs/arm64-v8a/libtdjson.so
+          key: tdlib-android-arm64-${{ hashFiles('myphp-tg/scripts/build-tdlib-android.sh') }}
+
+      - name: Cache prebuilt libsingbox.so (arm64-v8a)
+        id: cache-singbox
+        uses: actions/cache@v4
+        with:
+          path: myphp-tg/android/jniLibs/arm64-v8a/libsingbox.so
+          key: singbox-android-arm64-${{ hashFiles('myphp-tg/native/singbox/go.sum', 'myphp-tg/native/singbox/main.go', 'myphp-tg/scripts/build-singbox-android.sh') }}
+
+      - name: Build libsingbox.so (arm64-v8a)
+        if: steps.cache-singbox.outputs.cache-hit != 'true'
+        working-directory: myphp-tg
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: ./scripts/build-singbox-android.sh
+
+      - name: Build libtdjson.so (arm64-v8a)
+        if: steps.cache-tdlib.outputs.cache-hit != 'true'
+        working-directory: myphp-tg
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: ./scripts/build-tdlib-android.sh
+
+      - name: Sync version & build number from tag into myphp.json
+        id: meta
+        working-directory: myphp-tg
+        run: |
+          RAW_TAG="${{ inputs.tag || github.ref_name }}"
+          RUN_NUM="${{ github.run_number }}"
+          php -r '
+            $f = "myphp.json";
+            $c = json_decode(file_get_contents($f), true) ?: [];
+            $rawTag = $argv[1];
+            $runNum = (int)$argv[2];
+            $clean = preg_replace("/_(Android|APK|Test|iOS|macOS)$/i", "", ltrim($rawTag, "vV"));
+            if (preg_match("/^([0-9]+\.[0-9]+\.[0-9]+)(?:[+_b-]+([0-9]+))?$/i", $clean, $m)) {
+                $ver = $m[1];
+                $build = !empty($m[2]) ? (int)$m[2] : max((int)($c["buildNumber"] ?? 1), $runNum);
+            } else {
+                [$ver] = explode("+", (string)($c["version"] ?? "0.1.0"), 2);
+                $build = max((int)($c["buildNumber"] ?? 1), $runNum);
+            }
+            $c["version"] = "{$ver}+{$build}";
+            $c["buildNumber"] = $build;
+            file_put_contents($f, json_encode($c, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+            $out = getenv("GITHUB_OUTPUT");
+            file_put_contents($out, "tag={$rawTag}\nversion={$ver}\nbuild={$build}\n", FILE_APPEND);
+          ' "$RAW_TAG" "$RUN_NUM"
+
+      - name: Run Static Analysis & Headless Tests
+        working-directory: myphp-tg
+        run: |
+          php -d ffi.enable=1 ../myphp/bin/myphp analyze
+          php -d ffi.enable=1 ../myphp/bin/myphp test
+
+      - name: Build Android APK via myphp
+        working-directory: myphp-tg
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          php -d ffi.enable=1 ../myphp/bin/myphp build -platform android/arm64 .
+          APK_VERSIONED="myphp-tg_${{ steps.meta.outputs.version }}_b${{ steps.meta.outputs.build }}.apk"
+          cp build/myphp-tg.apk "build/${APK_VERSIONED}"
+          (cd build && sha256sum myphp-tg.apk "${APK_VERSIONED}" > SHA256SUMS)
+          ls -lh build/
+
+      - name: Publish APK to GitHub Releases
+        working-directory: myphp-tg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          BUILD="${{ steps.meta.outputs.build }}"
+          APK_VERSIONED="myphp-tg_${VERSION}_b${BUILD}.apk"
+          NOTES="$(git tag -l --format='%(contents)' "$TAG" 2>/dev/null || true)"
+          if [ -z "$NOTES" ]; then
+            NOTES="$(git log -1 --no-merges --pretty=%B)"
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "myphp-tg v${VERSION} (${BUILD})" \
+              --notes "$NOTES"
+          fi
+
+          gh release upload "$TAG" \
+            build/myphp-tg.apk \
+            "build/${APK_VERSIONED}" \
+            build/SHA256SUMS \
+            --clobber
