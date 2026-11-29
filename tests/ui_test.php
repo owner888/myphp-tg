@@ -18,11 +18,12 @@ $h->frame();
 
 same('accounts', $state->tab, 'starts on accounts tab');
 check($h->byText('No Accounts') !== null, 'empty Accounts page renders ContentUnavailableView');
-check($h->byText('Add') !== null, 'toolbar Add button renders');
+$addBtn = $h->byLabel('Add Account');
+check($addBtn !== null, 'toolbar plus button renders');
 
-$h->clickText('Add');
+$h->clickOn($addBtn);
 $h->frame();
-check($h->byText('Create') !== null, 'Add Account opens clean form with toolbar Create button');
+check($h->byText('Done') !== null, 'Add Account opens clean form with toolbar Done button');
 $state->cycleFingerprintPreset();
 $h->frame();
 same('SM-S928B', $state->formDeviceModel, 'device preset cycled to Galaxy S24 Ultra');

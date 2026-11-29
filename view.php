@@ -38,10 +38,10 @@ $chatsTab = function () use ($renderMessage) {
             systemImage: 'person.crop.circle',
             description: 'Add a Telegram account in the Accounts tab to start chatting.',
         )->navigationTitle('Chats')->toolbar(
-            Button('Add', action: function (): void {
+            Button(systemImage: 'plus', action: function (): void {
                 $this->tab = 'accounts';
                 $this->startNewProfile();
-            })->buttonStyle(ButtonStyle::borderedProminent),
+            })->accessibilityLabel('Add Account'),
         )->id('chats-empty');
     }
 
@@ -151,8 +151,7 @@ $accountsTab = fn() => $this->showAccountForm
         ),
     )->navigationTitle($this->editingProfileId !== '' ? 'Edit Account' : 'Add Account')->toolbar(
         Button('Cancel', role: ButtonRole::cancel, action: $this->cancelEdit(...)),
-        Button($this->editingProfileId !== '' ? 'Save' : 'Create', action: $this->saveProfileForm(...))
-            ->buttonStyle(ButtonStyle::borderedProminent),
+        Button($this->editingProfileId !== '' ? 'Save' : 'Done', action: $this->saveProfileForm(...)),
     )->id('account-form')
     : ($this->profiles->count() === 0
         ? ContentUnavailableView(
@@ -160,8 +159,8 @@ $accountsTab = fn() => $this->showAccountForm
             systemImage: 'person.crop.circle',
             description: 'Each account is isolated with its own TDLib storage, device fingerprint, proxy, and AI settings.',
         )->navigationTitle('Accounts')->toolbar(
-            Button('Add', action: $this->startNewProfile(...))
-                ->buttonStyle(ButtonStyle::borderedProminent),
+            Button(systemImage: 'plus', action: $this->startNewProfile(...))
+                ->accessibilityLabel('Add Account'),
         )->id('accounts-empty')
         : Form()(
             Section(
@@ -191,8 +190,8 @@ $accountsTab = fn() => $this->showAccountForm
                 ),
             ),
         )->navigationTitle('Accounts')->toolbar(
-            Button('Add', action: $this->startNewProfile(...))
-                ->buttonStyle(ButtonStyle::borderedProminent),
+            Button(systemImage: 'plus', action: $this->startNewProfile(...))
+                ->accessibilityLabel('Add Account'),
         )->id('accounts-list'));
 
 $engineTab = fn() => Form()(
