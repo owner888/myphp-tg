@@ -14,8 +14,7 @@ App::whenReady(function () {
     $dataRoot = App::path(PathName::AppData) . '/myphp-tg';
     $state = new AppState($dataRoot);
 
-    Logger::debug('myphp-tg', 'native engines: singbox=' . ($state->singBox->available ? 'v' . $state->singBox->version() : 'err:' . $state->singBox->loadError)
-        . ' tdlib=' . ($state->td->ffi->available ? 'v' . $state->td->ffi->version() : 'err:' . $state->td->ffi->loadError));
+    Logger::debug('myphp-tg', 'native engine: tdlib=' . ($state->td->ffi->available ? 'v' . $state->td->ffi->version() : 'err:' . $state->td->ffi->loadError));
 
     $win = new Window(new WindowOptions(
         title: 'myphp-tg',

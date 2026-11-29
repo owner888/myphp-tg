@@ -6,22 +6,19 @@ namespace MyPhpTg\Profile;
 use InvalidArgumentException;
 
 /**
- * Per-account outbound proxy configuration compiled into a sing-box outbound.
- * Supports: direct, socks5, http, vless (incl. Reality/uTLS), trojan, shadowsocks, hysteria2.
+ * Per-account proxy configuration passed directly to TDLib's native addProxy().
+ * Supports: direct, socks5://, http://, mtproto:// (and tg://proxy?server=...&port=...&secret=...).
  */
 final class ProxyConfig
 {
-    /**
-     * @param array<string, mixed> $extra Protocol-specific fields (uuid, flow, sni, pbk, sid, method, password, obfs, etc.)
-     */
     public function __construct(
-        public string $type = 'direct',
+        public string $type = 'direct', // direct | socks5 | http | mtproto
         public string $server = '',
         public int $port = 0,
         public string $username = '',
         public string $password = '',
+        public string $secret = '',
         public string $rawUri = '',
-        public array $extra = [],
     ) {}
 
     public static function direct(): self
@@ -29,10 +26,6 @@ final class ProxyConfig
         return new self(type: 'direct');
     }
 
-    /**
-     * Parses common proxy URIs (socks5://, http://, vless://, trojan://, ss://, hy2://, hysteria2://)
-     * into a normalized ProxyConfig.
-     */
     public static function fromUri(string $uri): self
     {
         $uri = trim($uri);
@@ -55,6 +48,22 @@ final class ProxyConfig
             parse_str($parts['query'], $query);
         }
 
+        if ($scheme === 'tg' || $scheme === 'mtproto') {
+            $server = (string)($query['server'] ?? $host);
+            $p = (int)($query['port'] ?? ($port > 0 ? $port : 443));
+            $secret = (string)($query['secret'] ?? $user);
+            if ($server === '' || $secret === '') {
+                throw new InvalidArgumentException('MTProto proxy requires server and secret');
+            }
+            return new self(
+                type: 'mtproto',
+                server: $server,
+                port: $p > 0 ? $p : 443,
+                secret: $secret,
+                rawUri: $uri,
+            );
+        }
+
         return match ($scheme) {
             'socks', 'socks5' => new self(
                 type: 'socks5',
@@ -71,76 +80,9 @@ final class ProxyConfig
                 username: $user,
                 password: $pass,
                 rawUri: $uri,
-                extra: ['tls' => $scheme === 'https'],
             ),
-            'vless' => new self(
-                type: 'vless',
-                server: $host,
-                port: $port > 0 ? $port : 443,
-                username: $user,
-                rawUri: $uri,
-                extra: [
-                    'uuid' => $user,
-                    'flow' => (string)($query['flow'] ?? ''),
-                    'security' => strtolower((string)($query['security'] ?? 'tls')),
-                    'sni' => (string)($query['sni'] ?? $host),
-                    'fp' => (string)($query['fp'] ?? 'chrome'),
-                    'pbk' => (string)($query['pbk'] ?? ''),
-                    'sid' => (string)($query['sid'] ?? ''),
-                    'network' => strtolower((string)($query['type'] ?? 'tcp')),
-                    'path' => (string)($query['path'] ?? ''),
-                    'host' => (string)($query['host'] ?? ''),
-                    'serviceName' => (string)($query['serviceName'] ?? ''),
-                ],
-            ),
-            'trojan' => new self(
-                type: 'trojan',
-                server: $host,
-                port: $port > 0 ? $port : 443,
-                password: $user,
-                rawUri: $uri,
-                extra: [
-                    'sni' => (string)($query['sni'] ?? $host),
-                    'fp' => (string)($query['fp'] ?? 'chrome'),
-                    'insecure' => ((string)($query['allowInsecure'] ?? '0')) === '1',
-                ],
-            ),
-            'hy2', 'hysteria2' => new self(
-                type: 'hysteria2',
-                server: $host,
-                port: $port > 0 ? $port : 443,
-                password: $user,
-                rawUri: $uri,
-                extra: [
-                    'sni' => (string)($query['sni'] ?? $host),
-                    'insecure' => ((string)($query['insecure'] ?? '0')) === '1',
-                    'obfs' => (string)($query['obfs'] ?? ''),
-                    'obfsPassword' => (string)($query['obfs-password'] ?? ''),
-                ],
-            ),
-            'ss' => self::parseShadowsocks($uri, $host, $port, $user, $pass),
-            default => throw new InvalidArgumentException("Unsupported proxy scheme: {$scheme}"),
+            default => throw new InvalidArgumentException("Unsupported proxy scheme '{$scheme}'. Use socks5://, http://, mtproto://, or tg://proxy?..."),
         };
-    }
-
-    private static function parseShadowsocks(string $uri, string $host, int $port, string $user, string $pass): self
-    {
-        $method = $user;
-        $password = $pass;
-        if ($password === '' && $user !== '') {
-            $decoded = base64_decode(strtr($user, '-_', '+/'), true);
-            if (is_string($decoded) && str_contains($decoded, ':')) {
-                [$method, $password] = explode(':', $decoded, 2);
-            }
-        }
-        return new self(
-            type: 'shadowsocks',
-            server: $host,
-            port: $port > 0 ? $port : 8388,
-            password: $password,
-            rawUri: $uri,
-            extra: ['method' => $method !== '' ? $method : 'aes-256-gcm'],
-        );
     }
 
     public function isDirect(): bool
@@ -149,143 +91,43 @@ final class ProxyConfig
     }
 
     /**
-     * Compiles this proxy into a sing-box outbound entry.
+     * Converts into TDLib's `addProxy` request payload.
      *
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
-    public function toSingBoxOutbound(string $tag): array
+    public function toTdlibAddProxy(): ?array
     {
         if ($this->isDirect()) {
-            return ['type' => 'direct', 'tag' => $tag];
+            return null;
         }
-
-        return match ($this->type) {
-            'socks5' => array_filter([
-                'type' => 'socks',
-                'tag' => $tag,
-                'server' => $this->server,
-                'server_port' => $this->port,
-                'version' => '5',
-                'username' => $this->username !== '' ? $this->username : null,
-                'password' => $this->password !== '' ? $this->password : null,
-            ], static fn($v) => $v !== null),
-
-            'http' => array_filter([
-                'type' => 'http',
-                'tag' => $tag,
-                'server' => $this->server,
-                'server_port' => $this->port,
-                'username' => $this->username !== '' ? $this->username : null,
-                'password' => $this->password !== '' ? $this->password : null,
-                'tls' => !empty($this->extra['tls']) ? ['enabled' => true] : null,
-            ], static fn($v) => $v !== null),
-
-            'vless' => $this->buildVlessOutbound($tag),
-            'trojan' => $this->buildTrojanOutbound($tag),
-            'shadowsocks' => [
-                'type' => 'shadowsocks',
-                'tag' => $tag,
-                'server' => $this->server,
-                'server_port' => $this->port,
-                'method' => (string)($this->extra['method'] ?? 'aes-256-gcm'),
+        $tdType = match ($this->type) {
+            'socks5' => [
+                '@type' => 'proxyTypeSocks5',
+                'username' => $this->username,
                 'password' => $this->password,
             ],
-            'hysteria2' => $this->buildHysteria2Outbound($tag),
-            default => ['type' => 'direct', 'tag' => $tag],
+            'http' => [
+                '@type' => 'proxyTypeHttp',
+                'username' => $this->username,
+                'password' => $this->password,
+                'http_only' => false,
+            ],
+            'mtproto' => [
+                '@type' => 'proxyTypeMtproto',
+                'secret' => $this->secret,
+            ],
+            default => null,
         };
-    }
-
-    /** @return array<string, mixed> */
-    private function buildVlessOutbound(string $tag): array
-    {
-        $out = [
-            'type' => 'vless',
-            'tag' => $tag,
-            'server' => $this->server,
-            'server_port' => $this->port,
-            'uuid' => (string)($this->extra['uuid'] ?? $this->username),
-        ];
-        if (!empty($this->extra['flow'])) {
-            $out['flow'] = (string)$this->extra['flow'];
+        if ($tdType === null) {
+            return null;
         }
-        $security = (string)($this->extra['security'] ?? 'tls');
-        if ($security === 'tls' || $security === 'reality') {
-            $tls = [
-                'enabled' => true,
-                'server_name' => (string)($this->extra['sni'] ?? $this->server),
-                'utls' => [
-                    'enabled' => true,
-                    'fingerprint' => (string)($this->extra['fp'] ?? 'chrome'),
-                ],
-            ];
-            if ($security === 'reality') {
-                $tls['reality'] = [
-                    'enabled' => true,
-                    'public_key' => (string)($this->extra['pbk'] ?? ''),
-                    'short_id' => (string)($this->extra['sid'] ?? ''),
-                ];
-            }
-            $out['tls'] = $tls;
-        }
-        $net = (string)($this->extra['network'] ?? 'tcp');
-        if ($net === 'ws') {
-            $out['transport'] = array_filter([
-                'type' => 'ws',
-                'path' => (string)($this->extra['path'] ?? '/'),
-                'headers' => !empty($this->extra['host']) ? ['Host' => (string)$this->extra['host']] : null,
-            ], static fn($v) => $v !== null);
-        } elseif ($net === 'grpc') {
-            $out['transport'] = [
-                'type' => 'grpc',
-                'service_name' => (string)($this->extra['serviceName'] ?? ''),
-            ];
-        }
-        return $out;
-    }
-
-    /** @return array<string, mixed> */
-    private function buildTrojanOutbound(string $tag): array
-    {
         return [
-            'type' => 'trojan',
-            'tag' => $tag,
+            '@type' => 'addProxy',
             'server' => $this->server,
-            'server_port' => $this->port,
-            'password' => $this->password,
-            'tls' => [
-                'enabled' => true,
-                'server_name' => (string)($this->extra['sni'] ?? $this->server),
-                'insecure' => !empty($this->extra['insecure']),
-                'utls' => [
-                    'enabled' => true,
-                    'fingerprint' => (string)($this->extra['fp'] ?? 'chrome'),
-                ],
-            ],
+            'port' => $this->port,
+            'enable' => true,
+            'type' => $tdType,
         ];
-    }
-
-    /** @return array<string, mixed> */
-    private function buildHysteria2Outbound(string $tag): array
-    {
-        $out = [
-            'type' => 'hysteria2',
-            'tag' => $tag,
-            'server' => $this->server,
-            'server_port' => $this->port,
-            'password' => $this->password,
-            'tls' => [
-                'enabled' => true,
-                'server_name' => (string)($this->extra['sni'] ?? $this->server),
-                'insecure' => !empty($this->extra['insecure']),
-            ],
-        ];
-        if (!empty($this->extra['obfs'])) {
-            $out['obfs'] = [
-                'type' => (string)$this->extra['obfs'],
-                'password' => (string)($this->extra['obfsPassword'] ?? ''),
-            ];
-        }
-        return $out;
     }
 
     /** @param array<string, mixed> $data */
@@ -297,8 +139,8 @@ final class ProxyConfig
             port: (int)($data['port'] ?? 0),
             username: (string)($data['username'] ?? ''),
             password: (string)($data['password'] ?? ''),
+            secret: (string)($data['secret'] ?? ''),
             rawUri: (string)($data['rawUri'] ?? ''),
-            extra: is_array($data['extra'] ?? null) ? $data['extra'] : [],
         );
     }
 
@@ -311,8 +153,8 @@ final class ProxyConfig
             'port' => $this->port,
             'username' => $this->username,
             'password' => $this->password,
+            'secret' => $this->secret,
             'rawUri' => $this->rawUri,
-            'extra' => $this->extra,
         ];
     }
 

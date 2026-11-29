@@ -10,7 +10,6 @@ final class AccountProfile
     public function __construct(
         public string $id,
         public string $name,
-        public int $localPort,
         public int $apiId,
         public string $apiHash,
         public DeviceFingerprint $fingerprint,
@@ -36,23 +35,12 @@ final class AccountProfile
         return rtrim($dataRoot, '/') . "/profiles/{$this->id}/files";
     }
 
-    public function inboundTag(): string
-    {
-        return "in-{$this->id}";
-    }
-
-    public function outboundTag(): string
-    {
-        return "out-{$this->id}";
-    }
-
     /** @param array<string, mixed> $data */
     public static function fromArray(array $data): self
     {
         return new self(
             id: (string)($data['id'] ?? self::generateId()),
             name: (string)($data['name'] ?? 'Account'),
-            localPort: (int)($data['localPort'] ?? 20001),
             apiId: (int)($data['apiId'] ?? 0),
             apiHash: (string)($data['apiHash'] ?? ''),
             fingerprint: DeviceFingerprint::fromArray(is_array($data['fingerprint'] ?? null) ? $data['fingerprint'] : []),
@@ -70,7 +58,6 @@ final class AccountProfile
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'localPort' => $this->localPort,
             'apiId' => $this->apiId,
             'apiHash' => $this->apiHash,
             'fingerprint' => $this->fingerprint->toArray(),

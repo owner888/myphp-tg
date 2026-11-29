@@ -10,7 +10,6 @@ use MyPhpTg\Profile\AccountProfile;
 use MyPhpTg\Profile\DeviceFingerprint;
 use MyPhpTg\Profile\ProfileStore;
 use MyPhpTg\Profile\ProxyConfig;
-use MyPhpTg\Proxy\SingBox;
 use MyPhpTg\Td\AccountRuntime;
 use MyPhpTg\Td\TdFfi;
 use MyPhpTg\Td\TdManager;
@@ -19,7 +18,6 @@ use Throwable;
 final class AppState
 {
     public readonly ProfileStore $profiles;
-    public readonly SingBox $singBox;
     public readonly TdManager $td;
     public readonly AiClient $ai;
 
@@ -63,10 +61,9 @@ final class AppState
 
     public int $revision = 0;
 
-    public function __construct(string $dataRoot, ?SingBox $singBox = null, ?TdFfi $tdFfi = null)
+    public function __construct(string $dataRoot, ?TdFfi $tdFfi = null)
     {
         $this->profiles = new ProfileStore($dataRoot);
-        $this->singBox = $singBox ?? new SingBox();
         $this->td = new TdManager($tdFfi ?? new TdFfi(), $dataRoot);
         $this->ai = new AiClient();
         $this->td->onNewMessage = $this->onIncomingMessage(...);
@@ -212,7 +209,6 @@ final class AppState
         $profile = new AccountProfile(
             id: $existing !== null ? $existing->id : AccountProfile::generateId(),
             name: $name,
-            localPort: $existing !== null ? $existing->localPort : $this->profiles->nextLocalPort(),
             apiId: (int)trim($this->formApiId),
             apiHash: trim($this->formApiHash),
             fingerprint: $fp,
@@ -230,9 +226,8 @@ final class AppState
         $this->editingProfileId = '';
         $this->resetForm();
         $this->notice = $wasEditing
-            ? "Updated profile '{$profile->name}' (127.0.0.1:{$profile->localPort})"
-            : "Created isolated profile '{$profile->name}' (127.0.0.1:{$profile->localPort})";
-        $this->singBox->applyProfiles($this->profiles->all());
+            ? "Updated profile '{$profile->name}'"
+            : "Created isolated profile '{$profile->name}'";
         $this->revision++;
     }
 
@@ -272,7 +267,6 @@ final class AppState
             return;
         }
         $this->activeProfileId = $id;
-        $this->singBox->applyProfiles($this->profiles->all());
         $ok = $this->td->startProfile($profile);
         $rt = $this->td->runtime($id);
         $this->notice = $ok
@@ -300,24 +294,7 @@ final class AppState
             $this->activeProfileId = $all[0]->id ?? '';
             $this->activeChatId = 0;
         }
-        $this->singBox->applyProfiles($this->profiles->all());
         $this->notice = 'Removed profile';
-        $this->revision++;
-    }
-
-    public function reloadProxyEngine(): void
-    {
-        $ok = $this->singBox->applyProfiles($this->profiles->all());
-        $this->notice = $ok
-            ? 'sing-box reloaded (' . count($this->profiles->all()) . ' profiles)'
-            : 'sing-box reload skipped/failed: ' . $this->singBox->lastError();
-        $this->revision++;
-    }
-
-    public function stopProxyEngine(): void
-    {
-        $this->singBox->stop();
-        $this->notice = 'sing-box stopped';
         $this->revision++;
     }
 

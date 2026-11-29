@@ -97,7 +97,7 @@ $chatsTab = function () use ($renderMessage) {
     return Form()(
         Section(
             header: "{$p->name} ({$p->proxy->summary()})" . ($p->useTestDc ? ' [Test DC]' : ''),
-            footer: "Device: {$p->fingerprint->summary()} · Local SOCKS5: 127.0.0.1:{$p->localPort}",
+            footer: "Device: {$p->fingerprint->summary()} · Push: {$p->pushMode}",
         )(
             Text('Status: ' . ($rt?->statusLabel() ?? 'Offline'))->font(Font::headline),
             $this->notice !== ''
@@ -116,7 +116,7 @@ $chatsTab = function () use ($renderMessage) {
 $accountsTab = fn() => Form()(
     Section(
         header: 'Isolated Accounts (' . $this->profiles->count() . ')',
-        footer: 'Each account runs in its own TDLib client_id, storage directory, device fingerprint, and local SOCKS5 port.',
+        footer: 'Each account runs in its own TDLib client_id, storage directory, device fingerprint, and proxy.',
     )(
         $this->notice !== ''
             ? Text($this->notice)->font(Font::caption)->foregroundStyle(Color::secondary)->id('accounts-notice')
@@ -130,7 +130,7 @@ $accountsTab = fn() => Form()(
                         Spacer(),
                         Text($this->td->runtime($p->id)->statusLabel())->font(Font::caption)->foregroundStyle(Color::secondary),
                     ),
-                    Text("Proxy: {$p->proxy->summary()} (127.0.0.1:{$p->localPort}) · Push: {$p->pushMode}")
+                    Text("Proxy: {$p->proxy->summary()} · Push: {$p->pushMode}")
                         ->font(Font::caption)->foregroundStyle(Color::secondary),
                     Text("Device: {$p->fingerprint->summary()} · AI: {$p->ai->summary()}")
                         ->font(Font::caption)->foregroundStyle(Color::secondary),
@@ -147,12 +147,12 @@ $accountsTab = fn() => Form()(
 
     Section(
         header: $this->editingProfileId !== '' ? 'Edit Profile' : 'New Isolated Profile',
-        footer: 'Supports direct, socks5://, http://, vless:// (Reality/uTLS), trojan://, ss://, hy2:// URIs.',
+        footer: 'Supports direct, socks5://, http://, mtproto://, or tg://proxy?... URIs (TDLib native).',
     )(
         TextField('Name', $this->formName, prompt: 'e.g. Work US'),
         TextField('API ID', $this->formApiId, prompt: 'From my.telegram.org'),
         SecureField('API Hash', $this->formApiHash, prompt: '32-char hex api_hash'),
-        TextField('Proxy URI', $this->formProxyUri, prompt: 'vless://... / hy2://... / socks5://... (blank = direct)'),
+        TextField('Proxy URI', $this->formProxyUri, prompt: 'socks5://user:pass@host:1080 / tg://proxy?... (blank = direct)'),
         TextField('Device Model', $this->formDeviceModel, prompt: 'Pixel 9 Pro'),
         TextField('System Version', $this->formSystemVersion, prompt: 'SDK 35'),
         TextField('Language', $this->formLangCode, prompt: 'en / zh-hans'),
@@ -190,22 +190,16 @@ $accountsTab = fn() => Form()(
 )->navigationTitle('Accounts');
 
 $engineTab = fn() => Form()(
-    Section(header: 'Native Libraries (ext-ffi)')(
-        Text('sing-box: ' . ($this->singBox->available ? 'Loaded · v' . $this->singBox->version() : 'Not loaded (' . $this->singBox->loadError . ')')),
+    Section(header: 'Native Engine (ext-ffi)')(
         Text('TDLib: ' . ($this->td->ffi->available ? 'Loaded · v' . $this->td->ffi->version() : 'Not loaded (' . $this->td->ffi->loadError . ')')),
         Text('Data Root: ' . $this->profiles->dataRoot)->font(Font::caption)->foregroundStyle(Color::secondary),
-        HStack(spacing: 8)(
-            Button('Reload sing-box', action: $this->reloadProxyEngine(...))
-                ->buttonStyle(ButtonStyle::borderedProminent),
-            Button('Stop sing-box', action: $this->stopProxyEngine(...)),
-        ),
     ),
-    Section(header: 'Isolated Routing Table')(
+    Section(header: 'Per-Account Proxy Isolation')(
         $this->profiles->count() === 0
-            ? Text('No routes configured.')->foregroundStyle(Color::secondary)->id('routes-empty')
+            ? Text('No accounts configured.')->foregroundStyle(Color::secondary)->id('routes-empty')
             : Each($this->profiles->all(), id: fn(AccountProfile $p) => 'route-' . $p->id)(
                 fn(AccountProfile $p) => Text(
-                    "{$p->name}: 127.0.0.1:{$p->localPort} → {$p->proxy->summary()}"
+                    "{$p->name} → {$p->proxy->summary()} ({$p->fingerprint->deviceModel})"
                 )->font(Font::caption),
             ),
     ),

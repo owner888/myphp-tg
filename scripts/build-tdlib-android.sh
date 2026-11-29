@@ -128,7 +128,9 @@ cmake -S "${TD_SRC}" -B "${TD_ANDROID_BUILD}" \
     -DOPENSSL_CRYPTO_LIBRARY="${OPENSSL_PREFIX}/lib/libcrypto.a" \
     -DOPENSSL_SSL_LIBRARY="${OPENSSL_PREFIX}/lib/libssl.a" \
     -DTD_ENABLE_LTO=OFF \
-    -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+    -DCMAKE_C_FLAGS="-Os -ffunction-sections -fdata-sections" \
+    -DCMAKE_CXX_FLAGS="-Os -ffunction-sections -fdata-sections -fvisibility=hidden" \
+    -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--gc-sections -Wl,--exclude-libs,ALL"
 
 cmake --build "${TD_ANDROID_BUILD}" --target tdjson -j"${JOBS}"
 
@@ -140,7 +142,7 @@ fi
 
 cp "${BUILT_SO}" "${OUT_SO}"
 if [ -x "${STRIP}" ]; then
-    "${STRIP}" --strip-unneeded "${OUT_SO}" || true
+    "${STRIP}" --strip-all "${OUT_SO}" || true
 fi
 
 echo "==> Built: ${OUT_SO}"

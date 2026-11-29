@@ -5,8 +5,6 @@ namespace MyPhpTg\Profile;
 
 final class ProfileStore
 {
-    private const int BASE_PORT = 20001;
-
     /** @var array<string, AccountProfile> */
     private array $profiles = [];
 
@@ -33,19 +31,6 @@ final class ProfileStore
     public function count(): int
     {
         return count($this->profiles);
-    }
-
-    public function nextLocalPort(): int
-    {
-        $used = [];
-        foreach ($this->profiles as $p) {
-            $used[$p->localPort] = true;
-        }
-        $port = self::BASE_PORT;
-        while (isset($used[$port])) {
-            $port++;
-        }
-        return $port;
     }
 
     public function saveProfile(AccountProfile $profile): void

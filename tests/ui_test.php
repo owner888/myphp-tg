@@ -16,20 +16,17 @@ $h = new Headless(Content::file(__DIR__ . '/../view.php', $state)->view, 390, 12
 $h->rt->touch = true;
 $h->frame();
 
-// Starts on Accounts tab when no profiles exist
 same('accounts', $state->tab, 'starts on accounts tab');
 check($h->byText('Create Profile') !== null, 'Create Profile button renders');
 
-// Cycle device fingerprint preset via UI button
 $h->clickText('Next Device Preset');
 $h->frame();
 same('SM-S928B', $state->formDeviceModel, 'device preset cycled to Galaxy S24 Ultra');
 
-// Create an isolated profile with VLESS + AI enabled + Test DC
 $state->formName = 'US Work';
 $state->formApiId = '100001';
 $state->formApiHash = 'abcdef0123456789';
-$state->formProxyUri = 'vless://11111111-2222-3333-4444-555555555555@us.example.com:443?security=reality&sni=www.apple.com&pbk=KEY';
+$state->formProxyUri = 'socks5://user:pass@us.example.com:1080';
 $state->formUseTestDc = true;
 $state->formAiEnabled = true;
 $state->formAiApiKey = 'sk-test';
@@ -41,7 +38,6 @@ $h->frame();
 same(1, $state->profiles->count(), 'profile created');
 check($h->byText('● US Work [TestDC]') !== null, 'created profile listed with TestDC badge');
 
-// Edit profile flow
 $p = $state->profiles->all()[0];
 $state->startEditProfile($p->id);
 $h->frame();
@@ -52,10 +48,9 @@ $state->saveProfileForm();
 $h->frame();
 same('en', $state->profiles->get($p->id)?->ai->autoTranslateTo, 'edited AI config persisted');
 
-// Switch to Engine tab and confirm isolated route is displayed
 $state->tab = 'engine';
 $h->frame();
-check($h->byText('US Work: 127.0.0.1:20001 → VLESS · us.example.com:443') !== null, 'engine tab shows isolated route');
+check($h->byText('US Work → SOCKS5 · us.example.com:1080 (SM-S928B)') !== null, 'engine tab shows per-account proxy');
 
 @unlink("$tmpDir/profiles.json");
 @rmdir($tmpDir);

@@ -44,33 +44,12 @@ jobs:
           ini-values: ffi.enable=1
           coverage: none
 
-      - name: Set up Go (for sing-box)
-        uses: actions/setup-go@v5
-        with:
-          go-version: stable
-          cache: true
-          cache-dependency-path: myphp-tg/native/singbox/go.sum
-
       - name: Cache prebuilt libtdjson.so (arm64-v8a)
         id: cache-tdlib
         uses: actions/cache@v4
         with:
           path: myphp-tg/android/jniLibs/arm64-v8a/libtdjson.so
           key: tdlib-android-arm64-${{ hashFiles('myphp-tg/scripts/build-tdlib-android.sh') }}
-
-      - name: Cache prebuilt libsingbox.so (arm64-v8a)
-        id: cache-singbox
-        uses: actions/cache@v4
-        with:
-          path: myphp-tg/android/jniLibs/arm64-v8a/libsingbox.so
-          key: singbox-android-arm64-${{ hashFiles('myphp-tg/native/singbox/go.sum', 'myphp-tg/native/singbox/main.go', 'myphp-tg/scripts/build-singbox-android.sh') }}
-
-      - name: Build libsingbox.so (arm64-v8a)
-        if: steps.cache-singbox.outputs.cache-hit != 'true'
-        working-directory: myphp-tg
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: ./scripts/build-singbox-android.sh
 
       - name: Build libtdjson.so (arm64-v8a)
         if: steps.cache-tdlib.outputs.cache-hit != 'true'

@@ -70,15 +70,9 @@ final class TdManager
         $rt->lastError = '';
         $this->clientToProfile[$clientId] = $profile->id;
 
-        // Bind per-account isolated local SOCKS5 port hosted by libsingbox.so
-        if (!$profile->proxy->isDirect()) {
-            $this->ffi->send($clientId, [
-                '@type' => 'addProxy',
-                'server' => '127.0.0.1',
-                'port' => $profile->localPort,
-                'enable' => true,
-                'type' => ['@type' => 'proxyTypeSocks5', 'username' => '', 'password' => ''],
-            ]);
+        // Bind per-account isolated proxy directly via TDLib native proxy stack (SOCKS5 / HTTP / MTProto)
+        if (($addProxy = $profile->proxy->toTdlibAddProxy()) !== null) {
+            $this->ffi->send($clientId, $addProxy);
         }
 
         // Kick off TDLib authorization flow
