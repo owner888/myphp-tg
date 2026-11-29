@@ -12,16 +12,17 @@ use function MyPHP\Tests\{check, same};
 $tmpDir = sys_get_temp_dir() . '/myphp-tg-ui-' . bin2hex(random_bytes(4));
 $state = new AppState($tmpDir);
 
-$h = new Headless(Content::file(__DIR__ . '/../view.php', $state)->view, 390, 1200);
+$h = new Headless(Content::file(__DIR__ . '/../view.php', $state)->view, 390, 844);
 $h->rt->touch = true;
 $h->frame();
 
 same('accounts', $state->tab, 'starts on accounts tab');
-check($h->byText('Add Account') !== null, 'clean Accounts page shows Add Account button');
+check($h->byText('No Accounts') !== null, 'empty Accounts page renders ContentUnavailableView');
+check($h->byText('Add') !== null, 'toolbar Add button renders');
 
-$h->clickText('Add Account');
+$h->clickText('Add');
 $h->frame();
-check($h->byText('Create Account') !== null, 'Add Account opens clean form');
+check($h->byText('Create') !== null, 'Add Account opens clean form with toolbar Create button');
 $state->cycleFingerprintPreset();
 $h->frame();
 same('SM-S928B', $state->formDeviceModel, 'device preset cycled to Galaxy S24 Ultra');
@@ -45,7 +46,7 @@ $p = $state->profiles->all()[0];
 $state->startEditProfile($p->id);
 $h->frame();
 same($p->id, $state->editingProfileId, 'entered edit mode');
-check($h->byText('Save Changes') !== null, 'Save Changes button renders in edit mode');
+check($h->byText('Save') !== null, 'toolbar Save button renders in edit mode');
 $state->formAiTranslateTo = 'en';
 $state->saveProfileForm();
 $h->frame();
@@ -53,7 +54,7 @@ same('en', $state->profiles->get($p->id)?->ai->autoTranslateTo, 'edited AI confi
 
 $state->tab = 'engine';
 $h->frame();
-check($h->byText('US Work → SOCKS5 · us.example.com:1080 (SM-S928B)') !== null, 'engine tab shows per-account proxy');
+check($h->byText('SOCKS5 · us.example.com:1080 · SM-S928B') !== null, 'engine tab shows per-account proxy');
 
 @unlink("$tmpDir/profiles.json");
 @rmdir($tmpDir);
